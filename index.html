@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>🚆 SUBWAY SURFERS · mini</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background: linear-gradient(145deg, #0c3348 0%, #1b526e 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', Roboto, system-ui, sans-serif;
+            padding: 12px;
+            touch-action: manipulation;
+        }
+        .game-wrapper {
+            background: #256f94;
+            padding: 20px 20px 30px;
+            border-radius: 60px 60px 40px 40px;
+            box-shadow: 0 20px 30px #0a2633, inset 3px 3px 15px #6cb3d4, inset -5px -5px 12px #124c66;
+            border: 4px solid #3183a8;
+        }
+        .canvas-container {
+            display: flex;
+            justify-content: center;
+            border-radius: 30px;
+            overflow: hidden;
+            box-shadow: 0 10px 0 #0d3d50;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            max-width: 420px;
+            height: auto;
+            background: #b7d9e6;
+            cursor: pointer;
+            touch-action: none;
+        }
+        .stats-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #1d6381;
+            border-radius: 50px;
+            padding: 12px 20px;
+            margin: 16px 0 12px;
+            box-shadow: inset 0 0 0 3px #4da3c7, 0 6px 0 #0d4054;
+            color: #fef8d6;
+        }
+        .score-box {
+            background: #fad871;
+            border-radius: 40px;
+            padding: 8px 25px;
+            font-size: 2rem;
+            font-weight: 800;
+            color: #1a4b5a;
+            box-shadow: inset 0 -3px 0 #bb9f4b;
+        }
+        .coins-box {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #513b1e;
+            border-radius: 40px;
+            padding: 8px 22px;
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: #ffd966;
+            box-shadow: inset 0 -2px 0 #2f210d;
+        }
+        .controls {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+            margin: 15px 0 5px;
+            flex-wrap: wrap;
+        }
+        .ctrl-btn {
+            background: #fac56a;
+            border: none;
+            padding: 16px 30px;
+            font-size: 2rem;
+            font-weight: 800;
+            border-radius: 50px 12px 50px 12px;
+            color: #154f59;
+            box-shadow: 0 7px 0 #9e763b, 0 8px 16px black;
+            cursor: pointer;
+            border: 3px solid #ffe49e;
+            transition: 0.07s;
+            min-width: 110px;
+        }
+        .ctrl-btn:active {
+            transform: translateY(5px);
+            box-shadow: 0 2px 0 #7a592b, 0 6px 12px black;
+        }
+        .restart-btn {
+            background: #d2e2eb;
+            box-shadow: 0 7px 0 #7d9eb0;
+            color: #03465c;
+            border-color: #e2f0fa;
+        }
+        .message {
+            background: #124d63;
+            border-radius: 40px;
+            padding: 10px 20px;
+            color: #fff2b5;
+            font-size: 1.3rem;
+            text-align: center;
+            margin-top: 15px;
+            box-shadow: inset 0 0 0 3px #4a9ec2;
+        }
+    </style>
+</head>
+<body>
+<div class="game-wrapper">
+    <div class="canvas-container">
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+    </div>
+
+    <div class="stats-bar">
+        <div class="score-box" id="scoreDisplay">0</div>
+        <div class="coins-box" id="coinsDisplay">🪙 0</div>
+    </div>
+
+    <div class="controls">
+        <button class="ctrl-btn" id="leftBtn">◀️ KIRI</button>
+        <button class="ctrl-btn" id="rightBtn">KANAN ▶️</button>
+        <button class="ctrl-btn restart-btn" id="restartBtn">🔄 MULAI</button>
+    </div>
+
+    <div class="message" id="messageDisplay">
+        🚆 geser / tap tombol untuk lari
+    </div>
+</div>
+
+<script>
+    (function() {
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // ========== KONSTANTA ==========
+        const LANE_COUNT = 3;
+        const LANE_WIDTH = canvas.width / LANE_COUNT; // ~133.33
+        const PLAYER_SIZE = 70; // biar muat
+        const OBSTACLE_SIZE = 55;
+        const COIN_SIZE = 30;
+        const BASE_SPEED = 4.5; // kecepatan awal
+
+        // Posisi pemain
+        let playerLane = 1; // 0=kiri, 1=tengah, 2=kanan
+        let playerY = canvas.height - 120; // posisi vertikal tetap (seperti lari di bawah)
+
+        // Array objek
+        let obstacles = [];
+        let coins = [];
+
+        // Skor dan koin
+        let score = 0;
+        let coinsCollected = 0;
+
+        // Game state
+        let gameRunning = false;
+        let gameOver = false;
+        let speed = BASE_SPEED;
+        let frameCount = 0;
+        let spawnCounter = 0;
+
+        // Message
+        const messageDisplay = document.getElementById('messageDisplay');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const coinsDisplay = document.getElementById('coinsDisplay');
+
+        // ========== FUNGSI SPAWN ==========
+        function spawnObstacle() {
+            const lane = Math.floor(Math.random() * LANE_COUNT);
+            obstacles.push({
+                x: lane * LANE_WIDTH + (LANE_WIDTH - OBSTACLE_SIZE) / 2,
+                y: -OBSTACLE_SIZE,
+                lane: lane,
+                width: OBSTACLE_SIZE,
+                height: OBSTACLE_SIZE
+            });
+        }
+
+        function spawnCoin() {
+            const lane = Math.floor(Math.random() * LANE_COUNT);
+            coins.push({
+                x: lane * LANE_WIDTH + (LANE_WIDTH - COIN_SIZE) / 2,
+                y: -COIN_SIZE - 20, // biar agak variasi
+                lane: lane,
+                width: COIN_SIZE,
+                height: COIN_SIZE
+            });
+        }
+
+        // ========== UPDATE GAME ==========
+        function update() {
+            if (!gameRunning || gameOver) return;
+
+            // Geser semua objek ke bawah
+            for (let obs of obstacles) {
+                obs.y += speed;
+            }
+            for (let coin of coins) {
+                coin.y += speed;
+            }
+
+            // Hapus yang keluar layar
+            obstacles = obstacles.filter(obs => obs.y < canvas.height + 50);
+            coins = coins.filter(coin => coin.y < canvas.height + 50);
+
+            // Spawn dengan probabilitas
+            if (Math.random() < 0.02) { // ~2% per frame
+                spawnObstacle();
+            }
+            if (Math.random() < 0.03) { // 3% untuk koin
+                spawnCoin();
+            }
+
+            // Tabrakan dengan obstacle
+            const playerRect = {
+                x: playerLane * LANE_WIDTH + (LANE_WIDTH - PLAYER_SIZE) / 2,
+                y: playerY,
+                w: PLAYER_SIZE,
+                h: PLAYER_SIZE
+            };
+
+            for (let obs of obstacles) {
+                if (rectCollide(
+                    playerRect.x, playerRect.y, playerRect.w, playerRect.h,
+                    obs.x, obs.y, obs.width, obs.height
+                )) {
+                    gameOver = true;
+                    gameRunning = false;
+                    messageDisplay.innerText = '💥 GAME OVER! Tekan MULAI';
+                    return;
+                }
+            }
+
+            // Koin
+            for (let i = coins.length - 1; i >= 0; i--) {
+                const coin = coins[i];
+                if (rectCollide(
+                    playerRect.x, playerRect.y, playerRect.w, playerRect.h,
+                    coin.x, coin.y, coin.width, coin.height
+                )) {
+                    coinsCollected++;
+                    coins.splice(i, 1);
+                }
+            }
+
+            // Update skor berdasarkan jarak (frame)
+            score += 1;
+            scoreDisplay.innerText = Math.floor(score / 2); // biar tidak terlalu besar
+            coinsDisplay.innerText = `🪙 ${coinsCollected}`;
+
+            // Sedikit speed meningkat seiring waktu
+            speed = BASE_SPEED + Math.floor(score / 500);
+        }
+
+        // Deteksi tabrakan
+        function rectCollide(x1, y1, w1, h1, x2, y2, w2, h2) {
+            return (x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2);
+        }
+
+        // ========== RENDER ==========
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Gambar rel / subway
+            ctx.fillStyle = '#4a6b7c';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Gambar garis lintasan
+            ctx.strokeStyle = '#f5e56b';
+            ctx.lineWidth = 6;
+            ctx.setLineDash([20, 25]);
+            for (let i = 1; i < LANE_COUNT; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * LANE_WIDTH, 0);
+                ctx.lineTo(i * LANE_WIDTH, canvas.height);
+                ctx.strokeStyle = '#f5d742';
+                ctx.stroke();
+            }
+            ctx.setLineDash([]);
+
+            // Gambar koin
+            for (let coin of coins) {
+                ctx.fillStyle = '#f5c542';
+                ctx.shadowColor = '#f0e68c';
+                ctx.shadowBlur = 15;
+                ctx.beginPath();
+                ctx.arc(coin.x + COIN_SIZE/2, coin.y + COIN_SIZE/2, COIN_SIZE/2, 0, 2 * Math.PI);
+                ctx.fill();
+                // detail koin
+                ctx.fillStyle = '#d4af37';
+                ctx.font = 'bold 20px "Segoe UI"';
+                ctx.shadowBlur = 8;
+                ctx.fillText('💰', coin.x + 6, coin.y + 28);
+            }
+            ctx.shadowBlur = 0;
+            ctx.shadowColor = 'transparent';
+
+            // Gambar obstacle (kereta / rintangan)
+            for (let obs of obstacles) {
+                // gerbong kereta
+                ctx.fillStyle = '#a52a2a';
+                ctx.shadowColor = '#4a1a1a';
+                ctx.shadowBlur = 12;
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                ctx.fillStyle = '#d2691e';
+                ctx.fillRect(obs.x+8, obs.y+8, obs.width-16, 12);
+                ctx.fillStyle = '#b8860b';
+                ctx.fillRect(obs.x+12, obs.y+25, obs.width-24, 10);
+            }
+
+            // Gambar pemain (surfer)
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = '#0f3b4d';
+            // papan selancar
+            ctx.fillStyle = '#d2691e';
+            ctx.beginPath();
+            ctx.roundRect(playerLane * LANE_WIDTH + (LANE_WIDTH - PLAYER_SIZE)/2, playerY, PLAYER_SIZE-10, PLAYER_SIZE-10, 15);
+            ctx.fill();
+            // badan
+            ctx.fillStyle = '#3b9bd7';
+            ctx.beginPath();
+            ctx.roundRect(playerLane * LANE_WIDTH + (LANE_WIDTH - PLAYER_SIZE)/2 + 10, playerY-15, 30, 40, 20);
+            ctx.fill();
+            // kepala
+            ctx.fillStyle = '#ffdb9f';
+            ctx.beginPath();
+            ctx.arc(playerLane * LANE_WIDTH + (LANE_WIDTH - PLAYER_SIZE)/2 + 25, playerY-25, 17, 0, 2*Math.PI);
+            ctx.fill();
+            // rambut
+            ctx.fillStyle = '#3d2b1a';
+            ctx.beginPath();
+            ctx.arc(playerLane * LANE_WIDTH + (LANE_WIDTH - PLAYER_SIZE)/2 + 25, playerY-35, 12, 0, Math.PI);
+            ctx.fill();
+
+            ctx.shadowBlur = 0;
+        }
+
+        // utility untuk roundRect
+        CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+            if (w < 2 * r) r = w / 2;
+            if (h < 2 * r) r = h / 2;
+            this.moveTo(x + r, y);
+            this.lineTo(x + w - r, y);
+            this.quadraticCurveTo(x + w, y, x + w, y + r);
+            this.lineTo(x + w, y + h - r);
+            this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            this.lineTo(x + r, y + h);
+            this.quadraticCurveTo(x, y + h, x, y + h - r);
+            this.lineTo(x, y + r);
+            this.quadraticCurveTo(x, y, x + r, y);
+            return this;
+        };
+
+        // ========== GAME LOOP ==========
+        function gameLoop() {
+            if (gameRunning && !gameOver) {
+                update();
+            }
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ========== KONTROL ==========
+        function moveLeft() {
+            if (!gameRunning || gameOver) return;
+            if (playerLane > 0) {
+                playerLane--;
+            }
+        }
+
+        function moveRight() {
+            if (!gameRunning || gameOver) return;
+            if (playerLane < LANE_COUNT - 1) {
+                playerLane++;
+            }
+        }
+
+        // ========== MULAI GAME ==========
+        function restartGame() {
+            // Reset state
+            playerLane = 1;
+            obstacles = [];
+            coins = [];
+            score = 0;
+            coinsCollected = 0;
+            speed = BASE_SPEED;
+            gameOver = false;
+            gameRunning = true;
+            messageDisplay.innerText = '🏃 lari! hindari kereta, kumpulkan koin';
+            scoreDisplay.innerText = '0';
+            coinsDisplay.innerText = '🪙 0';
+        }
+
+        // ========== EVENT LISTENERS ==========
+        document.getElementById('leftBtn').addEventListener('click', moveLeft);
+        document.getElementById('rightBtn').addEventListener('click', moveRight);
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            restartGame();
+        });
+
+        // Keyboard support
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                moveLeft();
+            } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                moveRight();
+            } else if (e.key === ' ' || e.key === 'Space') {
+                e.preventDefault();
+                // optional restart? pakai spasi bisa untuk lompat? kita skip
+            }
+        });
+
+        // Touch/swipe sederhana (opsional) - kita hanya pakai tombol agar simple di hp
+
+        // ========== MULAI LOOP ==========
+        gameLoop();
+
+        // Jangan mulai otomatis, user harus tekan MULAI
+        gameRunning = false;
+        gameOver = false;
+        // gambar statis
+        draw();
+        messageDisplay.innerText = '🚆 Tekan MULAI untuk main';
+    })();
+</script>
+</body>
+</html>
